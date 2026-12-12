@@ -1,0 +1,8 @@
+# Copy this file to config.properties and fill in your own values.
+# Relative path: the database file will be created in the ./data folder.
+db.url=jdbc:h2:file:./data/warehouse;AUTO_SERVER=TRUE
+db.user=warehouse_app
+db.password=CHANGE_ME
+
+server.port=8080
+server.threads=8
