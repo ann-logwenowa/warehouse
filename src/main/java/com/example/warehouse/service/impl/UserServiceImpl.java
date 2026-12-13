@@ -6,8 +6,11 @@ import com.example.warehouse.dao.UserDao;
 import com.example.warehouse.dto.RegisterRequest;
 import com.example.warehouse.dto.UserView;
 import com.example.warehouse.exception.AuthenticationException;
+import com.example.warehouse.exception.DuplicateEntityException;
 import com.example.warehouse.exception.ValidationException;
+import com.example.warehouse.model.Role;
 import com.example.warehouse.model.User;
+import com.example.warehouse.security.AccessControl;
 import com.example.warehouse.security.PasswordHasher;
 import com.example.warehouse.security.PasswordHasher.HashedPassword;
 import com.example.warehouse.service.UserService;
@@ -26,14 +29,50 @@ public final class UserServiceImpl implements UserService {
 
 	private final UserDao userDao;
 	private final PasswordHasher passwordHasher;
+	private final AccessControl accessControl;
 
-	public UserServiceImpl(UserDao userDao, PasswordHasher passwordHasher) {
+	public UserServiceImpl(UserDao userDao, PasswordHasher passwordHasher,
+	                       AccessControl accessControl) {
 		this.userDao = userDao;
 		this.passwordHasher = passwordHasher;
+		this.accessControl = accessControl;
 	}
 
 	@Override
-	public UserView register(RegisterRequest request) {
+	public UserView register(UserView actor, RegisterRequest request) {
+		accessControl.requireRole(actor, Role.ADMIN);
+		return createUser(request);
+	}
+
+	@Override
+	public boolean seedIfAbsent(RegisterRequest request) {
+		try {
+			createUser(request);
+			return true;
+		} catch (DuplicateEntityException e) {
+			// The UNIQUE constraint decides, so there is no check-then-insert race.
+			LOG.info("Seed user already exists, skipped");
+			return false;
+		}
+	}
+
+	@Override
+	public UserView authenticate(String username, String password) {
+		String normalized = username == null ? "" : username.trim().toLowerCase(Locale.ROOT);
+		String candidate = password == null ? "" : password;
+
+		User user = userDao.findByUsername(normalized).orElse(null);
+		boolean valid = user != null && user.active()
+				&& passwordHasher.verify(candidate, user.passwordHash(), user.passwordSalt());
+		if (!valid) {
+			LOG.warning("Failed login attempt for username '" + normalized + "'");
+			throw new AuthenticationException();
+		}
+		LOG.info("User logged in: " + user);
+		return toView(user);
+	}
+
+	private UserView createUser(RegisterRequest request) {
 		if (request == null) {
 			throw new ValidationException("Request body is required");
 		}
@@ -54,22 +93,6 @@ public final class UserServiceImpl implements UserService {
 				hashed.hash(), hashed.salt(), true, LocalDateTime.now()));
 		LOG.info("User registered: " + saved);
 		return toView(saved);
-	}
-
-	@Override
-	public UserView authenticate(String username, String password) {
-		String normalized = username == null ? "" : username.trim().toLowerCase(Locale.ROOT);
-		String candidate = password == null ? "" : password;
-
-		User user = userDao.findByUsername(normalized).orElse(null);
-		boolean valid = user != null && user.active()
-				&& passwordHasher.verify(candidate, user.passwordHash(), user.passwordSalt());
-		if (!valid) {
-			LOG.warning("Failed login attempt for username '" + normalized + "'");
-			throw new AuthenticationException();
-		}
-		LOG.info("User logged in: " + user);
-		return toView(user);
 	}
 
 	private void checkPasswordStrength(String password) {

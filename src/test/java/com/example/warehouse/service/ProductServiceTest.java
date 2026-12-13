@@ -19,11 +19,16 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import com.example.warehouse.dto.UserView;
+import com.example.warehouse.model.Role;
+import com.example.warehouse.security.AccessControl;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
+
 class ProductServiceTest {
+	private static final UserView ADMIN = new UserView(1, "admin", "Admin", Role.ADMIN, true);
 
 	private InMemoryProductDao productDao;
 	private Category category;
@@ -34,7 +39,7 @@ class ProductServiceTest {
 		InMemoryCategoryDao categoryDao = new InMemoryCategoryDao();
 		category = categoryDao.insert(new Category(0, "Beverages", null));
 		productDao = new InMemoryProductDao();
-		service = new ProductServiceImpl(productDao, categoryDao);
+		service = new ProductServiceImpl(productDao, categoryDao, new AccessControl());
 	}
 
 	private ProductRequest request(String sku, String purchasePrice, String salePrice) {
@@ -44,7 +49,7 @@ class ProductServiceTest {
 
 	@Test
 	void createNormalizesSkuAndScalesPrices() {
-		ProductView view = service.create(request(" sku-001 ", "0.8", "1.5"));
+		ProductView view = service.create(ADMIN, request(" sku-001 ", "0.8", "1.5"));
 
 		assertEquals("SKU-001", view.sku());
 		assertEquals(new BigDecimal("0.80"), view.purchasePrice());
@@ -57,20 +62,20 @@ class ProductServiceTest {
 	@ValueSource(strings = {"ab", "SKU_001", "SKU 001", "артикул-1"})
 	void createRejectsInvalidSku(String sku) {
 		assertThrows(ValidationException.class,
-				() -> service.create(request(sku, "0.80", "1.50")));
+				() -> service.create(ADMIN, request(sku, "0.80", "1.50")));
 	}
 
 	@ParameterizedTest
 	@ValueSource(strings = {"-1", "0.001", "99999999999"})
 	void createRejectsInvalidPurchasePrice(String price) {
 		assertThrows(ValidationException.class,
-				() -> service.create(request("SKU-001", price, "1.50")));
+				() -> service.create(ADMIN, request("SKU-001", price, "1.50")));
 	}
 
 	@Test
 	void createRejectsSalePriceBelowPurchasePrice() {
 		assertThrows(ValidationException.class,
-				() -> service.create(request("SKU-001", "2.00", "1.50")));
+				() -> service.create(ADMIN, request("SKU-001", "2.00", "1.50")));
 	}
 
 	@Test
@@ -78,29 +83,29 @@ class ProductServiceTest {
 		ProductRequest request = new ProductRequest("SKU-001", "Cola", 999L,
 				new BigDecimal("0.80"), new BigDecimal("1.50"));
 
-		assertThrows(EntityNotFoundException.class, () -> service.create(request));
+		assertThrows(EntityNotFoundException.class, () -> service.create(ADMIN, request));
 	}
 
 	@Test
 	void createRejectsMissingFields() {
 		ProductRequest request = new ProductRequest("SKU-001", "Cola", null, null, null);
 
-		assertThrows(ValidationException.class, () -> service.create(request));
+		assertThrows(ValidationException.class, () -> service.create(ADMIN, request));
 	}
 
 	@Test
 	void createRejectsDuplicateSku() {
-		service.create(request("SKU-001", "0.80", "1.50"));
+		service.create(ADMIN, request("SKU-001", "0.80", "1.50"));
 
 		assertThrows(DuplicateEntityException.class,
-				() -> service.create(request("SKU-001", "0.90", "1.60")));
+				() -> service.create(ADMIN, request("SKU-001", "0.90", "1.60")));
 	}
 
 	@Test
 	void getReturnsViewWithCategoryName() {
-		ProductView created = service.create(request("SKU-001", "0.80", "1.50"));
+		ProductView created = service.create(ADMIN, request("SKU-001", "0.80", "1.50"));
 
-		assertEquals(created, service.get(created.id()));
+		assertEquals(created, service.get(ADMIN, created.id()));
 	}
 
 	@Test
@@ -110,7 +115,7 @@ class ProductServiceTest {
 		ProductRequest change = new ProductRequest("SKU-001", "Cola Zero", category.id(),
 				new BigDecimal("0.90"), new BigDecimal("1.60"));
 
-		ProductView updated = service.update(stored.id(), change);
+		ProductView updated = service.update(ADMIN, stored.id(), change);
 
 		assertEquals("Cola Zero", updated.name());
 		assertEquals(20, updated.quantity());
@@ -120,17 +125,17 @@ class ProductServiceTest {
 	@Test
 	void updateThrowsWhenProductMissing() {
 		assertThrows(EntityNotFoundException.class,
-				() -> service.update(42, request("SKU-001", "0.80", "1.50")));
+				() -> service.update(ADMIN, 42, request("SKU-001", "0.80", "1.50")));
 	}
 
 	@Test
 	void deleteThrowsWhenProductMissing() {
-		assertThrows(EntityNotFoundException.class, () -> service.delete(42));
+		assertThrows(EntityNotFoundException.class, () -> service.delete(ADMIN, 42));
 	}
 
 	@Test
 	void searchTrimsTextAndAppliesDefaults() {
-		service.search(new ProductFilter("  cola  ", null, null, null, false,
+		service.search(ADMIN, new ProductFilter("  cola  ", null, null, null, false,
 				null, null, 1, 20));
 
 		ProductFilter used = productDao.lastFilter();
@@ -144,7 +149,7 @@ class ProductServiceTest {
 		ProductFilter filter = new ProductFilter(null, null, new BigDecimal("5.00"),
 				new BigDecimal("1.00"), false, null, null, 1, 20);
 
-		assertThrows(ValidationException.class, () -> service.search(filter));
+		assertThrows(ValidationException.class, () -> service.search(ADMIN, filter));
 	}
 
 	@ParameterizedTest
@@ -153,6 +158,6 @@ class ProductServiceTest {
 		ProductFilter filter = new ProductFilter(null, null, null, null, false,
 				null, null, page, pageSize);
 
-		assertThrows(ValidationException.class, () -> service.search(filter));
+		assertThrows(ValidationException.class, () -> service.search(ADMIN, filter));
 	}
 }

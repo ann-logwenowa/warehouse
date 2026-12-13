@@ -19,10 +19,12 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import com.example.warehouse.security.AccessControl;
 
 import java.time.LocalDateTime;
 
 class UserServiceTest {
+	private static final UserView ADMIN = new UserView(1, "admin", "Admin", Role.ADMIN, true);
 
 	private static final String PASSWORD = "Secret123";
 
@@ -33,7 +35,7 @@ class UserServiceTest {
 	@BeforeEach
 	void setUp() {
 		userDao = new InMemoryUserDao();
-		service = new UserServiceImpl(userDao, hasher);
+		service = new UserServiceImpl(userDao, hasher, new AccessControl());
 	}
 
 	private RegisterRequest request(String username, String password) {
@@ -42,7 +44,7 @@ class UserServiceTest {
 
 	@Test
 	void registerNormalizesUsernameAndStoresOnlyHash() {
-		UserView view = service.register(request("  Anna.P  ", PASSWORD));
+		UserView view = service.register(ADMIN, request("  Anna.P  ", PASSWORD));
 
 		assertEquals("anna.p", view.username());
 		User stored = userDao.findByUsername("anna.p").orElseThrow();
@@ -54,34 +56,34 @@ class UserServiceTest {
 	@ValueSource(strings = {"ab", "has space", "Имя", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"})
 	void registerRejectsInvalidUsername(String username) {
 		assertThrows(ValidationException.class,
-				() -> service.register(request(username, PASSWORD)));
+				() -> service.register(ADMIN, request(username, PASSWORD)));
 	}
 
 	@ParameterizedTest
 	@ValueSource(strings = {"short1", "onlyletters", "12345678", "        "})
 	void registerRejectsWeakPassword(String password) {
 		assertThrows(ValidationException.class,
-				() -> service.register(request("anna.p", password)));
+				() -> service.register(ADMIN, request("anna.p", password)));
 	}
 
 	@Test
 	void registerRejectsMissingRole() {
 		RegisterRequest noRole = new RegisterRequest("anna.p", "Anna Petrova", PASSWORD, null);
 
-		assertThrows(ValidationException.class, () -> service.register(noRole));
+		assertThrows(ValidationException.class, () -> service.register(ADMIN, noRole));
 	}
 
 	@Test
 	void registerRejectsDuplicateUsername() {
-		service.register(request("anna.p", PASSWORD));
+		service.register(ADMIN, request("anna.p", PASSWORD));
 
 		assertThrows(DuplicateEntityException.class,
-				() -> service.register(request("ANNA.P", PASSWORD)));
+				() -> service.register(ADMIN, request("ANNA.P", PASSWORD)));
 	}
 
 	@Test
 	void authenticateReturnsViewForCorrectCredentials() {
-		service.register(request("anna.p", PASSWORD));
+		service.register(ADMIN, request("anna.p", PASSWORD));
 
 		UserView view = service.authenticate("  Anna.P ", PASSWORD);
 
@@ -91,7 +93,7 @@ class UserServiceTest {
 
 	@Test
 	void authenticateRejectsWrongPassword() {
-		service.register(request("anna.p", PASSWORD));
+		service.register(ADMIN, request("anna.p", PASSWORD));
 
 		assertThrows(AuthenticationException.class,
 				() -> service.authenticate("anna.p", "Wrong12345"));
@@ -99,7 +101,7 @@ class UserServiceTest {
 
 	@Test
 	void authenticateRejectsMissingPassword() {
-		service.register(request("anna.p", PASSWORD));
+		service.register(ADMIN, request("anna.p", PASSWORD));
 
 		assertThrows(AuthenticationException.class, () -> service.authenticate("anna.p", null));
 	}

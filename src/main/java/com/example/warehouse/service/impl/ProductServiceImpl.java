@@ -18,6 +18,9 @@ import com.example.warehouse.exception.ValidationException;
 import com.example.warehouse.model.Category;
 import com.example.warehouse.model.Product;
 import com.example.warehouse.service.ProductService;
+import com.example.warehouse.dto.UserView;
+import com.example.warehouse.model.Role;
+import com.example.warehouse.security.AccessControl;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -34,37 +37,45 @@ public final class ProductServiceImpl implements ProductService {
 
 	private final ProductDao productDao;
 	private final CategoryDao categoryDao;
+	private final AccessControl accessControl;
 
-	public ProductServiceImpl(ProductDao productDao, CategoryDao categoryDao) {
+	public ProductServiceImpl(ProductDao productDao, CategoryDao categoryDao,
+	                          AccessControl accessControl) {
 		this.productDao = productDao;
 		this.categoryDao = categoryDao;
+		this.accessControl = accessControl;
 	}
 
 	@Override
-	public Page<ProductView> search(ProductFilter filter) {
+	public Page<ProductView> search(UserView actor, ProductFilter filter) {
+		accessControl.requireAuthenticated(actor);
 		return productDao.search(cleanFilter(filter));
 	}
 
 	@Override
-	public ProductView get(long id) {
+	public ProductView get(UserView actor, long id) {
+		accessControl.requireAuthenticated(actor);
 		Product product = productDao.findById(id)
 				.orElseThrow(() -> new EntityNotFoundException("Product", id));
 		return toView(product, requireCategory(product.categoryId()));
 	}
 
 	@Override
-	public ProductView create(ProductRequest request) {
+	public ProductView create(UserView actor, ProductRequest request) {
+		accessControl.requireRole(actor, Role.ADMIN, Role.STOREKEEPER);
 		ProductRequest clean = cleanRequest(request);
 		Category category = requireCategory(clean.categoryId());
 		// A new product always starts with zero stock; stock changes only through documents.
 		Product saved = productDao.insert(new Product(0, clean.sku(), clean.name(),
 				category.id(), 0, clean.purchasePrice(), clean.salePrice(), LocalDateTime.now()));
-		LOG.info("Product created: id=" + saved.id() + ", sku=" + saved.sku());
+		LOG.info("Product created: id=" + saved.id() + ", sku=" + saved.sku()
+				+ " by " + actor.username());
 		return toView(saved, category);
 	}
 
 	@Override
-	public ProductView update(long id, ProductRequest request) {
+	public ProductView update(UserView actor, long id, ProductRequest request) {
+		accessControl.requireRole(actor, Role.ADMIN, Role.STOREKEEPER);
 		ProductRequest clean = cleanRequest(request);
 		Category category = requireCategory(clean.categoryId());
 		Product existing = productDao.findById(id)
@@ -74,16 +85,17 @@ public final class ProductServiceImpl implements ProductService {
 		if (!productDao.update(updated)) {
 			throw new EntityNotFoundException("Product", id);
 		}
-		LOG.info("Product updated: id=" + id);
+		LOG.info("Product updated: id=" + id + " by " + actor.username());
 		return toView(updated, category);
 	}
 
 	@Override
-	public void delete(long id) {
+	public void delete(UserView actor, long id) {
+		accessControl.requireRole(actor, Role.ADMIN);
 		if (!productDao.delete(id)) {
 			throw new EntityNotFoundException("Product", id);
 		}
-		LOG.info("Product deleted: id=" + id);
+		LOG.info("Product deleted: id=" + id + " by " + actor.username());
 	}
 
 	private ProductRequest cleanRequest(ProductRequest request) {
