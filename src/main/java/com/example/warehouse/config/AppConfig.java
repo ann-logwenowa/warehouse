@@ -12,7 +12,24 @@ import java.util.Properties;
 
 /** Immutable application settings loaded from an external properties file. */
 public record AppConfig(String dbUrl, String dbUser, String dbPassword,
-                        int serverPort, int serverThreads) {
+                        int serverPort, int serverThreads,
+                        SeedAccount seedAdmin, SeedAccount seedStorekeeper) {
+
+	/** Credentials of a demo account created on first start. */
+	public record SeedAccount(String username, String password) {
+
+		@Override
+		public String toString() {
+			return "SeedAccount[username=" + username + "]";
+		}
+	}
+
+	/** Overridden so passwords can never leak into logs by accident. */
+	@Override
+	public String toString() {
+		return "AppConfig[dbUrl=" + dbUrl + ", serverPort=" + serverPort
+				+ ", serverThreads=" + serverThreads + "]";
+	}
 
 	public static AppConfig load(Path path) {
 		Properties properties = new Properties();
@@ -29,7 +46,11 @@ public record AppConfig(String dbUrl, String dbUser, String dbPassword,
 				required(properties, "db.user"),
 				required(properties, "db.password"),
 				intValue(properties, "server.port", 1, 65535),
-				intValue(properties, "server.threads", 1, 64));
+				intValue(properties, "server.threads", 1, 64),
+				new SeedAccount(required(properties, "seed.admin.username"),
+						required(properties, "seed.admin.password")),
+				new SeedAccount(required(properties, "seed.keeper.username"),
+						required(properties, "seed.keeper.password")));
 	}
 
 	private static String required(Properties properties, String key) {

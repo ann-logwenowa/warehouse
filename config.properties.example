@@ -6,3 +6,10 @@ db.password=CHANGE_ME
 
 server.port=8080
 server.threads=8
+
+# Demo accounts created on first start if they do not exist yet.
+# Test credentials for the defense, also listed in README.md. Change them for real use.
+seed.admin.username=admin
+seed.admin.password=Admin12345
+seed.keeper.username=keeper
+seed.keeper.password=Keeper12345
