@@ -8,7 +8,7 @@ public interface DocumentService {
 
 	DocumentView addItem(UserView actor, long documentId, DocumentItemRequest request);
 
-	DocumentView changeItemQuantity(UserView actor, long documentId, long productId, int quantity);
+	DocumentView changeItemQuantity(UserView actor, long documentId, long productId, Integer quantity);
 
 	DocumentView removeItem(UserView actor, long documentId, long productId);
 

@@ -14,6 +14,10 @@ public record ApiResponse(int status, Object body, Map<String, String> headers) 
 		return new ApiResponse(200, body, Map.of());
 	}
 
+	public static ApiResponse created(Object body) {
+		return new ApiResponse(201, body, Map.of());
+	}
+
 	public static ApiResponse noContent() {
 		return new ApiResponse(204, null, Map.of());
 	}

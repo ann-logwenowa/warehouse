@@ -140,7 +140,7 @@ public final class DocumentServiceImpl implements DocumentService {
 
 	@Override
 	public DocumentView changeItemQuantity(UserView actor, long documentId, long productId,
-	                                       int quantity) {
+	                                       Integer quantity) {
 		accessControl.requireRole(actor, Role.ADMIN, Role.STOREKEEPER);
 		int validQuantity = positiveQuantity(quantity, "Quantity");
 

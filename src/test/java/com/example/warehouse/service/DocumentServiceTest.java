@@ -171,6 +171,15 @@ class DocumentServiceTest {
 	}
 
 	@Test
+	void changeItemQuantityRejectsMissingQuantity() {
+		DocumentView doc = draft(DocumentType.RECEIPT);
+		service.addItem(KEEPER, doc.id(), new DocumentItemRequest(cola.id(), 1));
+
+		assertThrows(ValidationException.class,
+				() -> service.changeItemQuantity(KEEPER, doc.id(), cola.id(), null));
+	}
+
+	@Test
 	void removeItemThrowsWhenLineMissing() {
 		DocumentView doc = draft(DocumentType.RECEIPT);
 
