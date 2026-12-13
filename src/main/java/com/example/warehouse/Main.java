@@ -1,10 +1,14 @@
 package com.example.warehouse;
 
 import com.example.warehouse.config.AppConfig;
+import com.example.warehouse.dao.CategoryDao;
+import com.example.warehouse.dao.ProductDao;
 import com.example.warehouse.dao.jdbc.ConnectionFactory;
 import com.example.warehouse.dao.jdbc.DatabaseInitializer;
 import com.example.warehouse.dao.jdbc.JdbcCategoryDao;
 import com.example.warehouse.dao.jdbc.JdbcProductDao;
+import com.example.warehouse.dao.jdbc.JdbcStockDocumentDao;
+import com.example.warehouse.dao.jdbc.JdbcTransactionManager;
 import com.example.warehouse.dao.jdbc.JdbcUserDao;
 import com.example.warehouse.dto.RegisterRequest;
 import com.example.warehouse.exception.WarehouseException;
@@ -12,14 +16,21 @@ import com.example.warehouse.model.Role;
 import com.example.warehouse.security.AccessControl;
 import com.example.warehouse.security.PasswordHasher;
 import com.example.warehouse.security.SessionRegistry;
+import com.example.warehouse.service.CategoryService;
+import com.example.warehouse.service.DocumentService;
 import com.example.warehouse.service.ProductService;
 import com.example.warehouse.service.UserService;
+import com.example.warehouse.service.impl.CategoryServiceImpl;
+import com.example.warehouse.service.impl.DocumentServiceImpl;
 import com.example.warehouse.service.impl.ProductServiceImpl;
 import com.example.warehouse.service.impl.UserServiceImpl;
 import com.example.warehouse.web.AuthController;
+import com.example.warehouse.web.CategoryController;
+import com.example.warehouse.web.DocumentController;
 import com.example.warehouse.web.JsonCodec;
 import com.example.warehouse.web.ProductController;
 import com.example.warehouse.web.Router;
+import com.example.warehouse.web.UserController;
 import com.example.warehouse.web.WebServer;
 
 import java.nio.file.Path;
@@ -39,19 +50,30 @@ public class Main {
 			ConnectionFactory connectionFactory = new ConnectionFactory(config);
 			new DatabaseInitializer(connectionFactory).initialize();
 
+			// Manual dependency injection: every object is created here, once,
+			// and handed to the objects that need it through their constructors.
 			AccessControl accessControl = new AccessControl();
+			CategoryDao categoryDao = new JdbcCategoryDao(connectionFactory);
+			ProductDao productDao = new JdbcProductDao(connectionFactory);
+
 			UserService userService = new UserServiceImpl(
 					new JdbcUserDao(connectionFactory), new PasswordHasher(), accessControl);
+			CategoryService categoryService = new CategoryServiceImpl(categoryDao, accessControl);
+			ProductService productService =
+					new ProductServiceImpl(productDao, categoryDao, accessControl);
+			// Exactly one DocumentService instance: it owns the lock that serializes stock changes.
+			DocumentService documentService = new DocumentServiceImpl(
+					new JdbcStockDocumentDao(connectionFactory),
+					new JdbcTransactionManager(connectionFactory), accessControl);
 			seedDemoUsers(userService, config);
-
-			ProductService productService = new ProductServiceImpl(
-					new JdbcProductDao(connectionFactory),
-					new JdbcCategoryDao(connectionFactory), accessControl);
 
 			SessionRegistry sessions = new SessionRegistry(SESSION_TTL, Clock.systemUTC());
 			Router router = new Router(new JsonCodec(), sessions);
 			new AuthController(userService, sessions).register(router);
+			new UserController(userService).register(router);
+			new CategoryController(categoryService).register(router);
 			new ProductController(productService).register(router);
+			new DocumentController(documentService).register(router);
 
 			WebServer server = new WebServer(config.serverPort(), config.serverThreads(), router);
 			server.start();

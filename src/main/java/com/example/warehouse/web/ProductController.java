@@ -1,11 +1,12 @@
 package com.example.warehouse.web;
 
 import com.example.warehouse.dto.ProductFilter;
+import com.example.warehouse.dto.ProductRequest;
 import com.example.warehouse.dto.ProductSortField;
 import com.example.warehouse.dto.SortDirection;
 import com.example.warehouse.service.ProductService;
 
-/** Read-only product endpoints for now; create, update and delete come in stage 14. */
+/** Product endpoints. Permissions and validation live in the service. */
 public final class ProductController {
 
 	private final ProductService productService;
@@ -17,6 +18,9 @@ public final class ProductController {
 	public void register(Router router) {
 		router.add("GET", "/api/products", this::list);
 		router.add("GET", "/api/products/{id}", this::get);
+		router.add("POST", "/api/products", this::create);
+		router.add("PUT", "/api/products/{id}", this::update);
+		router.add("DELETE", "/api/products/{id}", this::delete);
 	}
 
 	private ApiResponse list(RequestContext context) {
@@ -35,5 +39,20 @@ public final class ProductController {
 
 	private ApiResponse get(RequestContext context) {
 		return ApiResponse.ok(productService.get(context.user(), context.pathLong("id")));
+	}
+
+	private ApiResponse create(RequestContext context) {
+		return ApiResponse.created(
+				productService.create(context.user(), context.body(ProductRequest.class)));
+	}
+
+	private ApiResponse update(RequestContext context) {
+		return ApiResponse.ok(productService.update(context.user(), context.pathLong("id"),
+				context.body(ProductRequest.class)));
+	}
+
+	private ApiResponse delete(RequestContext context) {
+		productService.delete(context.user(), context.pathLong("id"));
+		return ApiResponse.noContent();
 	}
 }
