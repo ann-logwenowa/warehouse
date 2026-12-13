@@ -14,6 +14,8 @@ import java.util.Map;
 public final class StaticFileHandler implements HttpHandler {
 
 	private static final String ROOT = "/static";
+	private static final String CONTENT_SECURITY_POLICY = "default-src 'self'; "
+			+ "img-src 'self' data:; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
 	private static final Map<String, String> CONTENT_TYPES = Map.of(
 			".html", "text/html; charset=utf-8",
 			".css", "text/css; charset=utf-8",
@@ -75,6 +77,7 @@ public final class StaticFileHandler implements HttpHandler {
 	                     boolean headOnly) throws IOException {
 		exchange.getResponseHeaders().set("Content-Type", type);
 		exchange.getResponseHeaders().set("X-Content-Type-Options", "nosniff");
+		exchange.getResponseHeaders().set("Content-Security-Policy", CONTENT_SECURITY_POLICY);
 		if (headOnly) {
 			exchange.sendResponseHeaders(status, -1);
 			return;

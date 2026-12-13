@@ -3,74 +3,13 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Warehouse API console</title>
-    <style>
-        body { font-family: system-ui, sans-serif; max-width: 56rem; margin: 2rem auto; padding: 0 1rem; }
-        input, select, button, textarea { font: inherit; padding: 0.4rem 0.6rem; margin: 0.2rem 0; }
-        #url { width: 28rem; max-width: 100%; }
-        textarea { width: 100%; box-sizing: border-box; font-family: ui-monospace, monospace; }
-        pre { background: #f3f3f3; color: #222; padding: 1rem; overflow-x: auto; }
-        .row { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
-    </style>
+    <title>Warehouse</title>
+    <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="/css/styles.css">
 </head>
 <body>
-<h1>Warehouse API console</h1>
-<p>Temporary check page. The real interface comes in stages 15-16.</p>
-
-<form id="login-form" class="row">
-    <input name="username" placeholder="username" autocomplete="username" required>
-    <input name="password" type="password" placeholder="password" autocomplete="current-password" required>
-    <button type="submit">Log in</button>
-    <button id="logout" type="button">Log out</button>
-    <button id="me" type="button">Who am I</button>
-</form>
-
-<form id="request-form">
-    <div class="row">
-        <select id="method">
-            <option>GET</option><option>POST</option><option>PUT</option><option>DELETE</option>
-        </select>
-        <input id="url" value="/api/products" aria-label="Request path">
-        <button type="submit">Send</button>
-    </div>
-    <textarea id="body" rows="6" placeholder="JSON body (for POST and PUT)" aria-label="JSON body"></textarea>
-</form>
-
-<pre id="output">Result will appear here.</pre>
-
-<script>
-    const output = document.getElementById('output');
-
-    async function send(method, url, bodyText) {
-        const options = { method, headers: {} };
-        if (bodyText && bodyText.trim() !== '') {
-            options.headers['Content-Type'] = 'application/json';
-            options.body = bodyText;
-        }
-        const response = await fetch(url, options);
-        const text = await response.text();
-        let shown = text;
-        try {
-            shown = text ? JSON.stringify(JSON.parse(text), null, 2) : '(no body)';
-        } catch (error) {
-            shown = text;
-        }
-        output.textContent = response.status + ' ' + response.statusText + '\n' + shown;
-    }
-
-    document.getElementById('login-form').addEventListener('submit', (event) => {
-        event.preventDefault();
-        const form = new FormData(event.target);
-        send('POST', '/api/auth/login',
-            JSON.stringify({ username: form.get('username'), password: form.get('password') }));
-    });
-    document.getElementById('logout').addEventListener('click', () => send('POST', '/api/auth/logout'));
-    document.getElementById('me').addEventListener('click', () => send('GET', '/api/auth/me'));
-    document.getElementById('request-form').addEventListener('submit', (event) => {
-        event.preventDefault();
-        send(document.getElementById('method').value, document.getElementById('url').value,
-            document.getElementById('body').value);
-    });
-</script>
+<div id="app"></div>
+<div id="toasts" role="status" aria-live="polite"></div>
+<script type="module" src="/js/app.js"></script>
 </body>
 </html>
