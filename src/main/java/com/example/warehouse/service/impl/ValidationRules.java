@@ -9,6 +9,8 @@ import java.math.RoundingMode;
 final class ValidationRules {
 
 	private static final BigDecimal MAX_MONEY = new BigDecimal("9999999999.99");
+	private static final int MAX_PAGE_SIZE = 100;
+	private static final int MAX_QUANTITY = 1_000_000;
 
 	private ValidationRules() {
 	}
@@ -63,5 +65,27 @@ final class ValidationRules {
 			throw new ValidationException(field + " is too large");
 		}
 		return value.setScale(2, RoundingMode.UNNECESSARY);
+	}
+
+	/** Checks that the quantity is present and between 1 and one million. */
+	static int positiveQuantity(Integer value, String field) {
+		if (value == null) {
+			throw new ValidationException(field + " is required");
+		}
+		if (value < 1 || value > MAX_QUANTITY) {
+			throw new ValidationException(
+					field + " must be between 1 and " + MAX_QUANTITY);
+		}
+		return value;
+	}
+
+	/** Checks page number (from 1) and page size (1..100) of a list request. */
+	static void pageParams(int page, int pageSize) {
+		if (page < 1) {
+			throw new ValidationException("Page must be 1 or greater");
+		}
+		if (pageSize < 1 || pageSize > MAX_PAGE_SIZE) {
+			throw new ValidationException("Page size must be between 1 and " + MAX_PAGE_SIZE);
+		}
 	}
 }

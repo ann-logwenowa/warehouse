@@ -33,7 +33,6 @@ public final class ProductServiceImpl implements ProductService {
 	private static final Logger LOG = Logger.getLogger(ProductServiceImpl.class.getName());
 	private static final Pattern SKU_PATTERN = Pattern.compile("[A-Z0-9][A-Z0-9-]{2,29}");
 	private static final int MAX_SEARCH_LENGTH = 100;
-	private static final int MAX_PAGE_SIZE = 100;
 
 	private final ProductDao productDao;
 	private final CategoryDao categoryDao;
@@ -129,12 +128,7 @@ public final class ProductServiceImpl implements ProductService {
 		if (min != null && max != null && min.compareTo(max) > 0) {
 			throw new ValidationException("Minimum price must not exceed maximum price");
 		}
-		if (filter.page() < 1) {
-			throw new ValidationException("Page must be 1 or greater");
-		}
-		if (filter.pageSize() < 1 || filter.pageSize() > MAX_PAGE_SIZE) {
-			throw new ValidationException("Page size must be between 1 and " + MAX_PAGE_SIZE);
-		}
+		ValidationRules.pageParams(filter.page(), filter.pageSize());
 		ProductSortField sortBy = filter.sortBy() == null ? ProductSortField.NAME : filter.sortBy();
 		SortDirection direction = filter.sortDirection() == null
 				? SortDirection.ASC : filter.sortDirection();
