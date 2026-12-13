@@ -74,8 +74,10 @@ final class InMemoryStockDocumentDao implements StockDocumentDao {
 		return new Page<>(List.of(), 0, filter.page(), filter.pageSize());
 	}
 
-	@Override
-	public void addItem(long documentId, long productId, int quantity, BigDecimal unitPrice) {
+	// The methods below are not part of StockDocumentDao: they emulate what the real
+	// transaction does, and are used by InMemoryTransactionManager and by tests.
+
+	void addItem(long documentId, long productId, int quantity, BigDecimal unitPrice) {
 		Map<Long, Line> documentLines = lines.get(documentId);
 		if (documentLines.containsKey(productId)) {
 			throw new DuplicateEntityException("This product is already in the document");
@@ -83,8 +85,7 @@ final class InMemoryStockDocumentDao implements StockDocumentDao {
 		documentLines.put(productId, new Line(quantity, unitPrice));
 	}
 
-	@Override
-	public boolean updateItemQuantity(long documentId, long productId, int quantity) {
+	boolean updateItemQuantity(long documentId, long productId, int quantity) {
 		Map<Long, Line> documentLines = lines.get(documentId);
 		Line existing = documentLines.get(productId);
 		if (existing == null) {
@@ -94,12 +95,22 @@ final class InMemoryStockDocumentDao implements StockDocumentDao {
 		return true;
 	}
 
-	@Override
-	public boolean removeItem(long documentId, long productId) {
+	boolean removeItem(long documentId, long productId) {
 		return lines.get(documentId).remove(productId) != null;
 	}
 
-	/** Test helper: returns an action that restores the current contents (deep copy). */
+	boolean updateStatus(long id, DocumentStatus expected, DocumentStatus next,
+	                     LocalDateTime postedAt) {
+		Header header = headers.get(id);
+		if (header == null || header.status() != expected) {
+			return false;
+		}
+		headers.put(id, new Header(header.type(), next, header.createdBy(),
+				header.createdAt(), postedAt, header.note()));
+		return true;
+	}
+
+	/** Returns an action that restores the current contents (deep copy of the lines). */
 	Runnable snapshot() {
 		Map<Long, Header> savedHeaders = new TreeMap<>(headers);
 		Map<Long, Map<Long, Line>> savedLines = new TreeMap<>();
@@ -113,17 +124,5 @@ final class InMemoryStockDocumentDao implements StockDocumentDao {
 					lines.put(id, new LinkedHashMap<>(documentLines)));
 			nextId = savedNextId;
 		};
-	}
-
-	@Override
-	public boolean updateStatus(long id, DocumentStatus expected, DocumentStatus next,
-	                            LocalDateTime postedAt) {
-		Header header = headers.get(id);
-		if (header == null || header.status() != expected) {
-			return false;
-		}
-		headers.put(id, new Header(header.type(), next, header.createdBy(),
-				header.createdAt(), postedAt, header.note()));
-		return true;
 	}
 }

@@ -67,6 +67,16 @@ final class InMemoryTransactionManager implements TransactionManager {
 		}
 
 		@Override
+		public boolean updateItemQuantity(long documentId, long productId, int quantity) {
+			return documents.updateItemQuantity(documentId, productId, quantity);
+		}
+
+		@Override
+		public boolean removeItem(long documentId, long productId) {
+			return documents.removeItem(documentId, productId);
+		}
+
+		@Override
 		public Optional<DocumentView> lockDocument(long documentId) {
 			return documents.findById(documentId);
 		}

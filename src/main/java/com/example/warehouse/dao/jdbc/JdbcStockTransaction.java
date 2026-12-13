@@ -104,6 +104,24 @@ final class JdbcStockTransaction implements StockTransaction {
 		}
 	}
 
+	@Override
+	public boolean updateItemQuantity(long documentId, long productId, int quantity) {
+		try {
+			return DocumentQueries.updateItemQuantity(connection, documentId, productId, quantity);
+		} catch (SQLException e) {
+			throw new DataAccessException("Cannot update document item", e);
+		}
+	}
+
+	@Override
+	public boolean removeItem(long documentId, long productId) {
+		try {
+			return DocumentQueries.deleteItem(connection, documentId, productId);
+		} catch (SQLException e) {
+			throw new DataAccessException("Cannot remove document item", e);
+		}
+	}
+
 	private Map<Long, Product> select(Collection<Long> productIds, boolean forUpdate) {
 		// A sorted set: no duplicates, and rows are always locked in the same (id) order.
 		Set<Long> ids = new TreeSet<>(productIds);

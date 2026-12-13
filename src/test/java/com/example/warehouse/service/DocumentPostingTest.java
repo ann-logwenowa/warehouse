@@ -50,8 +50,7 @@ class DocumentPostingTest {
 				new BigDecimal("0.90"), new BigDecimal("1.99"), LocalDateTime.now()));
 		documentDao = new InMemoryStockDocumentDao(productDao);
 		transactions = new InMemoryTransactionManager(productDao, documentDao);
-		service = new DocumentServiceImpl(documentDao, productDao, transactions,
-				new AccessControl());
+		service = new DocumentServiceImpl(documentDao, transactions, new AccessControl());
 	}
 
 	private int stock(Product product) {
@@ -129,10 +128,11 @@ class DocumentPostingTest {
 	@Test
 	void successfulPostingCommitsOnce() {
 		DocumentView doc = draft(DocumentType.RECEIPT, cola, 1);
+		int commitsBefore = transactions.commits();
 
 		service.post(KEEPER, doc.id());
 
-		assertEquals(1, transactions.commits());
+		assertEquals(commitsBefore + 1, transactions.commits());
 		assertEquals(0, transactions.rollbacks());
 	}
 

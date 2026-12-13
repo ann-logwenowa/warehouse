@@ -44,6 +44,10 @@ final class DocumentQueries {
 					+ "VALUES (?, ?, ?, ?)";
 	private static final String UPDATE_STATUS =
 			"UPDATE stock_documents SET status = ?, posted_at = ? WHERE id = ? AND status = ?";
+	private static final String UPDATE_ITEM_QUANTITY =
+			"UPDATE stock_document_items SET quantity = ? WHERE document_id = ? AND product_id = ?";
+	private static final String DELETE_ITEM =
+			"DELETE FROM stock_document_items WHERE document_id = ? AND product_id = ?";
 
 	private DocumentQueries() {
 	}
@@ -120,6 +124,25 @@ final class DocumentQueries {
 			}
 			statement.setLong(3, id);
 			statement.setString(4, expected.name());
+			return statement.executeUpdate() > 0;
+		}
+	}
+
+	static boolean updateItemQuantity(Connection connection, long documentId, long productId,
+	                                  int quantity) throws SQLException {
+		try (PreparedStatement statement = connection.prepareStatement(UPDATE_ITEM_QUANTITY)) {
+			statement.setInt(1, quantity);
+			statement.setLong(2, documentId);
+			statement.setLong(3, productId);
+			return statement.executeUpdate() > 0;
+		}
+	}
+
+	static boolean deleteItem(Connection connection, long documentId, long productId)
+			throws SQLException {
+		try (PreparedStatement statement = connection.prepareStatement(DELETE_ITEM)) {
+			statement.setLong(1, documentId);
+			statement.setLong(2, productId);
 			return statement.executeUpdate() > 0;
 		}
 	}

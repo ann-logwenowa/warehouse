@@ -5,7 +5,6 @@ import static com.example.warehouse.service.impl.ValidationRules.pageParams;
 import static com.example.warehouse.service.impl.ValidationRules.positiveQuantity;
 import static com.example.warehouse.service.impl.ValidationRules.requiredId;
 
-import com.example.warehouse.dao.ProductDao;
 import com.example.warehouse.dao.StockDocumentDao;
 import com.example.warehouse.dao.StockTransaction;
 import com.example.warehouse.dao.TransactionManager;
@@ -35,6 +34,8 @@ import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Supplier;
 import java.util.logging.Logger;
 
 public final class DocumentServiceImpl implements DocumentService {
@@ -43,15 +44,21 @@ public final class DocumentServiceImpl implements DocumentService {
 	private static final int MAX_ITEMS = 200;
 
 	private final StockDocumentDao documentDao;
-	private final ProductDao productDao;
 	private final TransactionManager transactionManager;
 	private final AccessControl accessControl;
 
-	public DocumentServiceImpl(StockDocumentDao documentDao, ProductDao productDao,
-	                           TransactionManager transactionManager,
+	/**
+	 * Level 1 of race protection: one operation that changes a document or stock at a time
+	 * inside this application. An instance field on purpose (not static): the single service
+	 * object is created in Main and shared by all request threads. Level 2 is the row
+	 * locking (SELECT ... FOR UPDATE) in the database, which also protects against other
+	 * processes.
+	 */
+	private final ReentrantLock stockLock = new ReentrantLock();
+
+	public DocumentServiceImpl(StockDocumentDao documentDao, TransactionManager transactionManager,
 	                           AccessControl accessControl) {
 		this.documentDao = documentDao;
-		this.productDao = productDao;
 		this.transactionManager = transactionManager;
 		this.accessControl = accessControl;
 	}
@@ -85,6 +92,7 @@ public final class DocumentServiceImpl implements DocumentService {
 		Map<Long, Integer> quantities = validateLines(request.items());
 		DocumentType type = request.type();
 
+		// No lock needed: nobody else can see the new document yet, and stock is not touched.
 		long documentId = transactionManager.execute(tx -> {
 			Map<Long, Product> products = tx.findProducts(quantities.keySet());
 			for (Long productId : quantities.keySet()) {
@@ -112,15 +120,22 @@ public final class DocumentServiceImpl implements DocumentService {
 		}
 		long productId = requiredId(request.productId(), "Product");
 		int quantity = positiveQuantity(request.quantity(), "Quantity");
-		DocumentView document = requireEditable(documentId);
-		Product product = productDao.findById(productId)
-				.orElseThrow(() -> new EntityNotFoundException("Product", productId));
 
-		documentDao.addItem(documentId, productId, quantity,
-				snapshotPrice(document.type(), product));
-		LOG.info("Item added to document " + documentId + ": product=" + productId
-				+ ", quantity=" + quantity + " by " + actor.username());
-		return load(documentId);
+		return withLock(() -> {
+			transactionManager.execute(tx -> {
+				DocumentView document = requireEditable(tx, documentId);
+				Product product = tx.findProducts(List.of(productId)).get(productId);
+				if (product == null) {
+					throw new EntityNotFoundException("Product", productId);
+				}
+				tx.insertItem(documentId, productId, quantity,
+						snapshotPrice(document.type(), product));
+				return null;
+			});
+			LOG.info("Item added to document " + documentId + ": product=" + productId
+					+ ", quantity=" + quantity + " by " + actor.username());
+			return load(documentId);
+		});
 	}
 
 	@Override
@@ -128,53 +143,76 @@ public final class DocumentServiceImpl implements DocumentService {
 	                                       int quantity) {
 		accessControl.requireRole(actor, Role.ADMIN, Role.STOREKEEPER);
 		int validQuantity = positiveQuantity(quantity, "Quantity");
-		requireEditable(documentId);
-		if (!documentDao.updateItemQuantity(documentId, productId, validQuantity)) {
-			throw new EntityNotFoundException("Document item for product", productId);
-		}
-		LOG.info("Item quantity changed in document " + documentId + ": product=" + productId
-				+ ", quantity=" + validQuantity + " by " + actor.username());
-		return load(documentId);
+
+		return withLock(() -> {
+			transactionManager.execute(tx -> {
+				requireEditable(tx, documentId);
+				if (!tx.updateItemQuantity(documentId, productId, validQuantity)) {
+					throw new EntityNotFoundException("Document item for product", productId);
+				}
+				return null;
+			});
+			LOG.info("Item quantity changed in document " + documentId + ": product=" + productId
+					+ ", quantity=" + validQuantity + " by " + actor.username());
+			return load(documentId);
+		});
 	}
 
 	@Override
 	public DocumentView removeItem(UserView actor, long documentId, long productId) {
 		accessControl.requireRole(actor, Role.ADMIN, Role.STOREKEEPER);
-		requireEditable(documentId);
-		if (!documentDao.removeItem(documentId, productId)) {
-			throw new EntityNotFoundException("Document item for product", productId);
-		}
-		LOG.info("Item removed from document " + documentId + ": product=" + productId
-				+ " by " + actor.username());
-		return load(documentId);
+
+		return withLock(() -> {
+			transactionManager.execute(tx -> {
+				requireEditable(tx, documentId);
+				if (!tx.removeItem(documentId, productId)) {
+					throw new EntityNotFoundException("Document item for product", productId);
+				}
+				return null;
+			});
+			LOG.info("Item removed from document " + documentId + ": product=" + productId
+					+ " by " + actor.username());
+			return load(documentId);
+		});
 	}
 
 	@Override
 	public DocumentView post(UserView actor, long documentId) {
 		accessControl.requireRole(actor, Role.ADMIN, Role.STOREKEEPER);
-		transactionManager.execute(tx -> {
-			postInTransaction(tx, documentId);
-			return null;
+
+		return withLock(() -> {
+			transactionManager.execute(tx -> {
+				postInTransaction(tx, documentId);
+				return null;
+			});
+			LOG.info("Document posted: id=" + documentId + " by " + actor.username());
+			return load(documentId);
 		});
-		LOG.info("Document posted: id=" + documentId + " by " + actor.username());
-		return load(documentId);
 	}
 
 	@Override
 	public DocumentView cancel(UserView actor, long documentId) {
 		accessControl.requireRole(actor, Role.ADMIN, Role.STOREKEEPER);
-		DocumentView document = load(documentId);
-		if (!document.status().canTransitionTo(DocumentStatus.CANCELLED)) {
-			throw new InvalidStatusTransitionException(document.status(), DocumentStatus.CANCELLED);
-		}
-		// The UPDATE succeeds only if the status is still the one we just checked.
-		if (!documentDao.updateStatus(documentId, DocumentStatus.DRAFT,
-				DocumentStatus.CANCELLED, null)) {
-			throw new BusinessRuleException(
-					"The document was changed by someone else. Reload and try again");
-		}
-		LOG.info("Document cancelled: id=" + documentId + " by " + actor.username());
-		return load(documentId);
+
+		return withLock(() -> {
+			transactionManager.execute(tx -> {
+				DocumentView document = tx.lockDocument(documentId)
+						.orElseThrow(() -> new EntityNotFoundException("Document", documentId));
+				if (!document.status().canTransitionTo(DocumentStatus.CANCELLED)) {
+					throw new InvalidStatusTransitionException(
+							document.status(), DocumentStatus.CANCELLED);
+				}
+				// Defensive: the row is locked, so the status cannot have changed meanwhile.
+				if (!tx.updateDocumentStatus(documentId, DocumentStatus.DRAFT,
+						DocumentStatus.CANCELLED, null)) {
+					throw new BusinessRuleException(
+							"The document was changed by someone else. Reload and try again");
+				}
+				return null;
+			});
+			LOG.info("Document cancelled: id=" + documentId + " by " + actor.username());
+			return load(documentId);
+		});
 	}
 
 	@Override
@@ -207,6 +245,7 @@ public final class DocumentServiceImpl implements DocumentService {
 		List<Long> productIds = document.items().stream()
 				.map(DocumentItemView::productId)
 				.toList();
+		// Lock order everywhere: document first, then products by ascending id.
 		Map<Long, Product> products = tx.lockProducts(productIds);
 
 		// A receipt adds to the stock; a sale and a write-off take from it.
@@ -233,6 +272,17 @@ public final class DocumentServiceImpl implements DocumentService {
 			throw new BusinessRuleException(
 					"The document was changed by someone else. Reload and try again");
 		}
+	}
+
+	/** Locks the document row and checks that it is still a draft. */
+	private DocumentView requireEditable(StockTransaction tx, long documentId) {
+		DocumentView document = tx.lockDocument(documentId)
+				.orElseThrow(() -> new EntityNotFoundException("Document", documentId));
+		if (!document.status().isEditable()) {
+			throw new BusinessRuleException("Document is " + document.status()
+					+ " and can no longer be edited");
+		}
+		return document;
 	}
 
 	/** Validates the lines and returns productId -> quantity in the original order. */
@@ -268,12 +318,12 @@ public final class DocumentServiceImpl implements DocumentService {
 				.orElseThrow(() -> new EntityNotFoundException("Document", documentId));
 	}
 
-	private DocumentView requireEditable(long documentId) {
-		DocumentView document = load(documentId);
-		if (!document.status().isEditable()) {
-			throw new BusinessRuleException("Document is " + document.status()
-					+ " and can no longer be edited");
+	private <T> T withLock(Supplier<T> action) {
+		stockLock.lock();
+		try {
+			return action.get();
+		} finally {
+			stockLock.unlock();
 		}
-		return document;
 	}
 }

@@ -32,4 +32,10 @@ public interface StockTransaction {
 	/** Changes the status only if it is still the expected one. */
 	boolean updateDocumentStatus(long id, DocumentStatus expected, DocumentStatus next,
 	                             LocalDateTime postedAt);
+
+	/** @return true if the line existed and was updated */
+	boolean updateItemQuantity(long documentId, long productId, int quantity);
+
+	/** @return true if the line existed and was removed */
+	boolean removeItem(long documentId, long productId);
 }
