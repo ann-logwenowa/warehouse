@@ -10,6 +10,8 @@ import com.example.warehouse.dto.Page;
 import com.example.warehouse.dto.ProductFilter;
 import com.example.warehouse.dto.ProductSortField;
 import com.example.warehouse.dto.ProductView;
+import static com.example.warehouse.dao.jdbc.JdbcSupport.bind;
+import static com.example.warehouse.dao.jdbc.JdbcSupport.count;
 
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -166,26 +168,6 @@ public final class JdbcProductDao implements ProductDao {
 		} catch (SQLException e) {
 			throw new DataAccessException("Cannot search products", e);
 		}
-	}
-
-	private long count(Connection connection, String sql, List<Object> params)
-			throws SQLException {
-		try (PreparedStatement statement = connection.prepareStatement(sql)) {
-			bind(statement, params);
-			try (ResultSet rs = statement.executeQuery()) {
-				rs.next();
-				return rs.getLong(1);
-			}
-		}
-	}
-
-	/** Binds values to the ? placeholders in order and returns the next free index. */
-	private int bind(PreparedStatement statement, List<Object> params) throws SQLException {
-		int index = 1;
-		for (Object param : params) {
-			statement.setObject(index++, param);
-		}
-		return index;
 	}
 
 	private String sortColumn(ProductSortField field) {

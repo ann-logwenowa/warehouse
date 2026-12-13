@@ -1,8 +1,10 @@
 package com.example.warehouse.dao.jdbc;
 
+import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.List;
 
 /** Small stateless helpers shared by all JDBC DAO classes. */
 final class JdbcSupport {
@@ -31,6 +33,27 @@ final class JdbcSupport {
 				throw new SQLException("The database did not return a generated id");
 			}
 			return keys.getLong("id");
+		}
+	}
+
+	/** Binds values to the ? placeholders in order and returns the next free index. */
+	static int bind(PreparedStatement statement, List<Object> params) throws SQLException {
+		int index = 1;
+		for (Object param : params) {
+			statement.setObject(index++, param);
+		}
+		return index;
+	}
+
+	/** Runs a SELECT COUNT(*) query with the given parameters. */
+	static long count(Connection connection, String sql, List<Object> params)
+			throws SQLException {
+		try (PreparedStatement statement = connection.prepareStatement(sql)) {
+			bind(statement, params);
+			try (ResultSet rs = statement.executeQuery()) {
+				rs.next();
+				return rs.getLong(1);
+			}
 		}
 	}
 }
