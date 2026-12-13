@@ -60,6 +60,22 @@ final class InMemoryProductDao implements ProductDao {
 		return lastFilter;
 	}
 
+	/** Test helper: changes the stock quantity directly, like the posting step does. */
+	void setQuantity(long id, int quantity) {
+		Product p = storage.get(id);
+		storage.put(id, new Product(p.id(), p.sku(), p.name(), p.categoryId(), quantity,
+				p.purchasePrice(), p.salePrice(), p.createdAt()));
+	}
+
+	/** Test helper: returns an action that restores the current contents. */
+	Runnable snapshot() {
+		Map<Long, Product> copy = new TreeMap<>(storage);
+		return () -> {
+			storage.clear();
+			storage.putAll(copy);
+		};
+	}
+
 	private void rejectDuplicateSku(Product candidate) {
 		boolean taken = storage.values().stream()
 				.anyMatch(existing -> existing.id() != candidate.id()

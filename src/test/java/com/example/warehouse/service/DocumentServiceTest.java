@@ -48,7 +48,8 @@ class DocumentServiceTest {
 		chips = productDao.insert(new Product(0, "SKU-002", "Potato Chips", 1, 0,
 				new BigDecimal("0.90"), new BigDecimal("1.99"), LocalDateTime.now()));
 		documentDao = new InMemoryStockDocumentDao(productDao);
-		service = new DocumentServiceImpl(documentDao, productDao, new AccessControl());
+		service = new DocumentServiceImpl(documentDao, productDao,
+				new InMemoryTransactionManager(productDao, documentDao), new AccessControl());
 	}
 
 	private DocumentView draft(DocumentType type) {

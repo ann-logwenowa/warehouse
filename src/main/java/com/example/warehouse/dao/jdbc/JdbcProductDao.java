@@ -209,7 +209,7 @@ public final class JdbcProductDao implements ProductDao {
 		return new DataAccessException(message, e);
 	}
 
-	private Product mapRow(ResultSet rs) throws SQLException {
+	static Product mapRow(ResultSet rs) throws SQLException {
 		return new Product(
 				rs.getLong("id"),
 				rs.getString("sku"),

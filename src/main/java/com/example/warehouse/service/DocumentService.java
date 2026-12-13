@@ -1,12 +1,6 @@
 package com.example.warehouse.service;
 
-import com.example.warehouse.dto.DocumentFilter;
-import com.example.warehouse.dto.DocumentItemRequest;
-import com.example.warehouse.dto.DocumentRequest;
-import com.example.warehouse.dto.DocumentSummary;
-import com.example.warehouse.dto.DocumentView;
-import com.example.warehouse.dto.Page;
-import com.example.warehouse.dto.UserView;
+import com.example.warehouse.dto.*;
 
 public interface DocumentService {
 
@@ -17,6 +11,15 @@ public interface DocumentService {
 	DocumentView changeItemQuantity(UserView actor, long documentId, long productId, int quantity);
 
 	DocumentView removeItem(UserView actor, long documentId, long productId);
+
+	/** Creates a draft and all its lines atomically: either everything is saved or nothing. */
+	DocumentView createWithItems(UserView actor, DocumentWithItemsRequest request);
+
+	/**
+	 * Posts a draft in one transaction: changes the stock of every product in the document
+	 * and marks the document POSTED. If any line fails, nothing is changed.
+	 */
+	DocumentView post(UserView actor, long documentId);
 
 	DocumentView cancel(UserView actor, long documentId);
 

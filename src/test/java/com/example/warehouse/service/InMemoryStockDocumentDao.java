@@ -99,6 +99,22 @@ final class InMemoryStockDocumentDao implements StockDocumentDao {
 		return lines.get(documentId).remove(productId) != null;
 	}
 
+	/** Test helper: returns an action that restores the current contents (deep copy). */
+	Runnable snapshot() {
+		Map<Long, Header> savedHeaders = new TreeMap<>(headers);
+		Map<Long, Map<Long, Line>> savedLines = new TreeMap<>();
+		lines.forEach((id, documentLines) -> savedLines.put(id, new LinkedHashMap<>(documentLines)));
+		long savedNextId = nextId;
+		return () -> {
+			headers.clear();
+			headers.putAll(savedHeaders);
+			lines.clear();
+			savedLines.forEach((id, documentLines) ->
+					lines.put(id, new LinkedHashMap<>(documentLines)));
+			nextId = savedNextId;
+		};
+	}
+
 	@Override
 	public boolean updateStatus(long id, DocumentStatus expected, DocumentStatus next,
 	                            LocalDateTime postedAt) {

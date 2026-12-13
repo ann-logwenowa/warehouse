@@ -7,15 +7,20 @@ import static com.example.warehouse.service.impl.ValidationRules.requiredId;
 
 import com.example.warehouse.dao.ProductDao;
 import com.example.warehouse.dao.StockDocumentDao;
+import com.example.warehouse.dao.StockTransaction;
+import com.example.warehouse.dao.TransactionManager;
 import com.example.warehouse.dto.DocumentFilter;
 import com.example.warehouse.dto.DocumentItemRequest;
+import com.example.warehouse.dto.DocumentItemView;
 import com.example.warehouse.dto.DocumentRequest;
 import com.example.warehouse.dto.DocumentSummary;
 import com.example.warehouse.dto.DocumentView;
+import com.example.warehouse.dto.DocumentWithItemsRequest;
 import com.example.warehouse.dto.Page;
 import com.example.warehouse.dto.UserView;
 import com.example.warehouse.exception.BusinessRuleException;
 import com.example.warehouse.exception.EntityNotFoundException;
+import com.example.warehouse.exception.InsufficientStockException;
 import com.example.warehouse.exception.InvalidStatusTransitionException;
 import com.example.warehouse.exception.ValidationException;
 import com.example.warehouse.model.DocumentStatus;
@@ -27,20 +32,27 @@ import com.example.warehouse.service.DocumentService;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.logging.Logger;
 
 public final class DocumentServiceImpl implements DocumentService {
 
 	private static final Logger LOG = Logger.getLogger(DocumentServiceImpl.class.getName());
+	private static final int MAX_ITEMS = 200;
 
 	private final StockDocumentDao documentDao;
 	private final ProductDao productDao;
+	private final TransactionManager transactionManager;
 	private final AccessControl accessControl;
 
 	public DocumentServiceImpl(StockDocumentDao documentDao, ProductDao productDao,
+	                           TransactionManager transactionManager,
 	                           AccessControl accessControl) {
 		this.documentDao = documentDao;
 		this.productDao = productDao;
+		this.transactionManager = transactionManager;
 		this.accessControl = accessControl;
 	}
 
@@ -61,6 +73,38 @@ public final class DocumentServiceImpl implements DocumentService {
 	}
 
 	@Override
+	public DocumentView createWithItems(UserView actor, DocumentWithItemsRequest request) {
+		accessControl.requireRole(actor, Role.ADMIN, Role.STOREKEEPER);
+		if (request == null) {
+			throw new ValidationException("Request body is required");
+		}
+		if (request.type() == null) {
+			throw new ValidationException("Document type is required");
+		}
+		String note = optionalText(request.note(), "Note", 255);
+		Map<Long, Integer> quantities = validateLines(request.items());
+		DocumentType type = request.type();
+
+		long documentId = transactionManager.execute(tx -> {
+			Map<Long, Product> products = tx.findProducts(quantities.keySet());
+			for (Long productId : quantities.keySet()) {
+				if (!products.containsKey(productId)) {
+					throw new EntityNotFoundException("Product", productId);
+				}
+			}
+			long id = tx.insertDocument(type, actor.id(), LocalDateTime.now(), note);
+			for (Map.Entry<Long, Integer> line : quantities.entrySet()) {
+				Product product = products.get(line.getKey());
+				tx.insertItem(id, product.id(), line.getValue(), snapshotPrice(type, product));
+			}
+			return id;
+		});
+		LOG.info("Document created with " + quantities.size() + " items: id=" + documentId
+				+ ", type=" + type + " by " + actor.username());
+		return load(documentId);
+	}
+
+	@Override
 	public DocumentView addItem(UserView actor, long documentId, DocumentItemRequest request) {
 		accessControl.requireRole(actor, Role.ADMIN, Role.STOREKEEPER);
 		if (request == null) {
@@ -72,10 +116,8 @@ public final class DocumentServiceImpl implements DocumentService {
 		Product product = productDao.findById(productId)
 				.orElseThrow(() -> new EntityNotFoundException("Product", productId));
 
-		// The price is a snapshot of the catalog price at the moment the line is added.
-		BigDecimal unitPrice = document.type() == DocumentType.SALE
-				? product.salePrice() : product.purchasePrice();
-		documentDao.addItem(documentId, productId, quantity, unitPrice);
+		documentDao.addItem(documentId, productId, quantity,
+				snapshotPrice(document.type(), product));
 		LOG.info("Item added to document " + documentId + ": product=" + productId
 				+ ", quantity=" + quantity + " by " + actor.username());
 		return load(documentId);
@@ -104,6 +146,17 @@ public final class DocumentServiceImpl implements DocumentService {
 		}
 		LOG.info("Item removed from document " + documentId + ": product=" + productId
 				+ " by " + actor.username());
+		return load(documentId);
+	}
+
+	@Override
+	public DocumentView post(UserView actor, long documentId) {
+		accessControl.requireRole(actor, Role.ADMIN, Role.STOREKEEPER);
+		transactionManager.execute(tx -> {
+			postInTransaction(tx, documentId);
+			return null;
+		});
+		LOG.info("Document posted: id=" + documentId + " by " + actor.username());
 		return load(documentId);
 	}
 
@@ -138,6 +191,76 @@ public final class DocumentServiceImpl implements DocumentService {
 		}
 		pageParams(filter.page(), filter.pageSize());
 		return documentDao.search(filter);
+	}
+
+	/** All business rules of posting. Runs inside a transaction: any exception rolls it back. */
+	private void postInTransaction(StockTransaction tx, long documentId) {
+		DocumentView document = tx.lockDocument(documentId)
+				.orElseThrow(() -> new EntityNotFoundException("Document", documentId));
+		if (!document.status().canTransitionTo(DocumentStatus.POSTED)) {
+			throw new InvalidStatusTransitionException(document.status(), DocumentStatus.POSTED);
+		}
+		if (document.items().isEmpty()) {
+			throw new BusinessRuleException("Cannot post a document without items");
+		}
+
+		List<Long> productIds = document.items().stream()
+				.map(DocumentItemView::productId)
+				.toList();
+		Map<Long, Product> products = tx.lockProducts(productIds);
+
+		// A receipt adds to the stock; a sale and a write-off take from it.
+		int sign = document.type() == DocumentType.RECEIPT ? 1 : -1;
+		for (DocumentItemView item : document.items()) {
+			Product product = products.get(item.productId());
+			if (product == null) {
+				throw new EntityNotFoundException("Product", item.productId());
+			}
+			long newQuantity = (long) product.quantity() + (long) sign * item.quantity();
+			if (newQuantity < 0) {
+				throw new InsufficientStockException(
+						product.sku(), product.quantity(), item.quantity());
+			}
+			if (newQuantity > Integer.MAX_VALUE) {
+				throw new BusinessRuleException("Stock of " + product.sku()
+						+ " would exceed the maximum allowed quantity");
+			}
+			tx.setProductQuantity(product.id(), (int) newQuantity);
+		}
+
+		if (!tx.updateDocumentStatus(documentId, DocumentStatus.DRAFT,
+				DocumentStatus.POSTED, LocalDateTime.now())) {
+			throw new BusinessRuleException(
+					"The document was changed by someone else. Reload and try again");
+		}
+	}
+
+	/** Validates the lines and returns productId -> quantity in the original order. */
+	private Map<Long, Integer> validateLines(List<DocumentItemRequest> lines) {
+		if (lines == null || lines.isEmpty()) {
+			throw new ValidationException("Document must contain at least one item");
+		}
+		if (lines.size() > MAX_ITEMS) {
+			throw new ValidationException("Document may contain at most " + MAX_ITEMS + " items");
+		}
+		Map<Long, Integer> quantities = new LinkedHashMap<>();
+		for (DocumentItemRequest line : lines) {
+			if (line == null) {
+				throw new ValidationException("Item is required");
+			}
+			long productId = requiredId(line.productId(), "Product");
+			int quantity = positiveQuantity(line.quantity(), "Quantity");
+			if (quantities.putIfAbsent(productId, quantity) != null) {
+				throw new ValidationException(
+						"Product " + productId + " is listed more than once");
+			}
+		}
+		return quantities;
+	}
+
+	/** The price is a snapshot of the catalog price at the moment the line is created. */
+	private BigDecimal snapshotPrice(DocumentType type, Product product) {
+		return type == DocumentType.SALE ? product.salePrice() : product.purchasePrice();
 	}
 
 	private DocumentView load(long documentId) {
