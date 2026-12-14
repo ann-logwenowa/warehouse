@@ -7,6 +7,7 @@ import { createDocumentDetailView } from './views/documentDetail.js';
 import { createDocumentsView } from './views/documents.js';
 import { createLoginView } from './views/login.js';
 import { createUsersView } from './views/users.js';
+import { createReportsView } from './views/reports.js';
 
 /**
  * Pages of the application. "roles" limits who sees a page in the menu; it is only
@@ -23,6 +24,7 @@ const PAGES = [
             : createDocumentDetailView(context)),
     },
     { path: 'categories', title: 'Categories', create: createCategoriesView },
+    { path: 'reports', title: 'Reports', create: createReportsView },
     { path: 'users', title: 'Users', roles: ['ADMIN'], create: createUsersView },
 ];
 

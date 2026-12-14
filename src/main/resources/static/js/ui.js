@@ -68,3 +68,14 @@ export function openFormDialog({ title, content, submitLabel = 'Save', focusOn, 
         focusOn.focus();
     }
 }
+
+
+/** Offers a downloaded file to the user as if a link to it had been clicked. */
+export function saveFile(blob, filename) {
+    const url = URL.createObjectURL(blob);
+    const link = el('a', { href: url, download: filename });
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+}

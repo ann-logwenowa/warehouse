@@ -45,3 +45,9 @@ const moneyFormat = new Intl.NumberFormat('en-US', {
 export function formatMoney(value) {
     return moneyFormat.format(value);
 }
+
+const countFormat = new Intl.NumberFormat('en-US');
+
+export function formatCount(value) {
+    return countFormat.format(value);
+}

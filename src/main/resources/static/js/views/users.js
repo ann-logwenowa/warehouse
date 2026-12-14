@@ -45,8 +45,8 @@ export function createUsersView({ api }) {
                 el('tbody', {},
                     el('tr', {},
                         el('td', {}, 'ADMIN'),
-                        el('td', {}, 'Everything a storekeeper can, plus: manage categories, delete products, create users.')),
+                        el('td', {}, 'Everything a storekeeper can, plus: manage categories, delete products, create users, see the author activity report.')),
                     el('tr', {},
                         el('td', {}, 'STOREKEEPER'),
-                        el('td', {}, 'View the catalog, categories and documents; create and edit products; create, edit, post and cancel documents.'))))));
+                        el('td', {}, 'View the catalog, categories, documents and reports (except the author activity report); create and edit products; create, edit, post and cancel documents.'))))));
 }
