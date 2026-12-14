@@ -13,6 +13,7 @@ import com.example.warehouse.dao.jdbc.JdbcTransactionManager;
 import com.example.warehouse.dao.jdbc.JdbcUserDao;
 import com.example.warehouse.dto.RegisterRequest;
 import com.example.warehouse.exception.WarehouseException;
+import com.example.warehouse.logging.LoggingConfig;
 import com.example.warehouse.model.Role;
 import com.example.warehouse.report.CsvExporter;
 import com.example.warehouse.security.AccessControl;
@@ -41,6 +42,9 @@ import com.example.warehouse.web.WebServer;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -48,9 +52,16 @@ public class Main {
 
 	private static final Logger LOG = Logger.getLogger(Main.class.getName());
 	private static final Duration SESSION_TTL = Duration.ofHours(8);
+	private static final long SESSION_CLEANUP_MINUTES = 10;
+	private static final Path LOG_DIRECTORY = Path.of("logs");
 
 	public static void main(String[] args) {
 		try {
+			// Logging first, so that every later message (and every failure) reaches the file.
+			LoggingConfig logging = LoggingConfig.configure(Logger.getLogger(""), LOG_DIRECTORY);
+			Thread.setDefaultUncaughtExceptionHandler((thread, error) ->
+					LOG.log(Level.SEVERE, "Uncaught exception in thread " + thread.getName(), error));
+
 			AppConfig config = AppConfig.load(Path.of("config.properties"));
 			ConnectionFactory connectionFactory = new ConnectionFactory(config);
 			new DatabaseInitializer(connectionFactory).initialize();
@@ -70,10 +81,10 @@ public class Main {
 			DocumentService documentService = new DocumentServiceImpl(
 					new JdbcStockDocumentDao(connectionFactory),
 					new JdbcTransactionManager(connectionFactory), accessControl);
-			seedDemoUsers(userService, config);
 			Clock clock = Clock.systemDefaultZone();
 			ReportService reportService = new ReportServiceImpl(
 					new JdbcReportDao(connectionFactory), accessControl, clock);
+			seedDemoUsers(userService, config);
 
 			SessionRegistry sessions = new SessionRegistry(SESSION_TTL, Clock.systemUTC());
 			Router router = new Router(new JsonCodec(), sessions);
@@ -82,11 +93,18 @@ public class Main {
 			new CategoryController(categoryService).register(router);
 			new ProductController(productService).register(router);
 			new DocumentController(documentService).register(router);
-
 			new ReportController(reportService, new CsvExporter(), clock).register(router);
+
 			WebServer server = new WebServer(config.serverPort(), config.serverThreads(), router);
 			server.start();
-			Runtime.getRuntime().addShutdownHook(new Thread(server::stop, "shutdown-hook"));
+			ScheduledExecutorService maintenance = startSessionCleanup(sessions);
+
+			// One hook stops everything in order: background task, server, then the log files.
+			Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+				maintenance.shutdownNow();
+				server.stop();
+				logging.close();
+			}, "shutdown-hook"));
 		} catch (WarehouseException e) {
 			LOG.log(Level.SEVERE, "Application failed to start: " + e.getMessage(), e);
 		}
@@ -97,5 +115,29 @@ public class Main {
 				"Demo Administrator", config.seedAdmin().password(), Role.ADMIN));
 		userService.seedIfAbsent(new RegisterRequest(config.seedStorekeeper().username(),
 				"Demo Storekeeper", config.seedStorekeeper().password(), Role.STOREKEEPER));
+	}
+
+	/** Starts the periodic removal of expired sessions in its own background thread. */
+	private static ScheduledExecutorService startSessionCleanup(SessionRegistry sessions) {
+		ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor(task -> {
+			Thread thread = new Thread(task, "session-cleaner");
+			thread.setDaemon(true);
+			return thread;
+		});
+		scheduler.scheduleWithFixedDelay(() -> removeExpiredSessions(sessions),
+				SESSION_CLEANUP_MINUTES, SESSION_CLEANUP_MINUTES, TimeUnit.MINUTES);
+		return scheduler;
+	}
+
+	private static void removeExpiredSessions(SessionRegistry sessions) {
+		// An exception that escapes would silently cancel all later runs, so it is caught here.
+		try {
+			int removed = sessions.removeExpired();
+			if (removed > 0) {
+				LOG.info("Expired sessions removed: " + removed);
+			}
+		} catch (RuntimeException e) {
+			LOG.log(Level.SEVERE, "Session cleanup failed", e);
+		}
 	}
 }

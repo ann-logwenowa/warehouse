@@ -53,6 +53,7 @@ public final class Router implements HttpHandler {
 	@Override
 	public void handle(HttpExchange exchange) throws IOException {
 		try (exchange) {
+			long started = System.nanoTime();
 			String method = exchange.getRequestMethod();
 			String token = SessionCookie.extractToken(exchange.getRequestHeaders().getFirst("Cookie"));
 			UserView user = sessions.find(token).orElse(null);
@@ -66,8 +67,12 @@ public final class Router implements HttpHandler {
 				LOG.log(Level.SEVERE, "Unexpected error", e);
 				response = ApiResponse.error(500, "Internal server error");
 			}
-			// The raw (still encoded) path is logged so that a crafted URL cannot forge log lines.
-			LOG.info(method + " " + exchange.getRequestURI().getRawPath() + " -> " + response.status());
+			// The raw (still encoded) path is logged, without the query string: it may hold
+			// search texts. The log formatter also neutralizes line breaks in any message.
+			long millis = (System.nanoTime() - started) / 1_000_000;
+			LOG.info(method + " " + exchange.getRequestURI().getRawPath() + " -> "
+					+ response.status() + " (" + millis + " ms, "
+					+ (user == null ? "anonymous" : user.username()) + ")");
 			send(exchange, response);
 		}
 	}
