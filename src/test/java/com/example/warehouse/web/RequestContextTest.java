@@ -14,6 +14,7 @@ import org.junit.jupiter.api.Test;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
+import java.time.LocalDate;
 
 class RequestContextTest {
 
@@ -116,5 +117,21 @@ class RequestContextTest {
 		ProductRequest request = contextWithBody("{\"sku\":\"SKU-1\"}").body(ProductRequest.class);
 
 		assertEquals("SKU-1", request.sku());
+	}
+
+	@Test
+	void queryDateParsesIsoDate() {
+		assertEquals(LocalDate.of(2026, 12, 14), context("from=2026-12-14").queryDate("from"));
+	}
+
+	@Test
+	void queryDateIsNullWhenMissing() {
+		assertNull(context("").queryDate("from"));
+	}
+
+	@Test
+	void queryDateRejectsOtherFormats() {
+		assertThrows(ValidationException.class, () -> context("from=14.12.2026").queryDate("from"));
+		assertThrows(ValidationException.class, () -> context("from=2026-13-40").queryDate("from"));
 	}
 }

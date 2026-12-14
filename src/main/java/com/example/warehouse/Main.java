@@ -7,28 +7,33 @@ import com.example.warehouse.dao.jdbc.ConnectionFactory;
 import com.example.warehouse.dao.jdbc.DatabaseInitializer;
 import com.example.warehouse.dao.jdbc.JdbcCategoryDao;
 import com.example.warehouse.dao.jdbc.JdbcProductDao;
+import com.example.warehouse.dao.jdbc.JdbcReportDao;
 import com.example.warehouse.dao.jdbc.JdbcStockDocumentDao;
 import com.example.warehouse.dao.jdbc.JdbcTransactionManager;
 import com.example.warehouse.dao.jdbc.JdbcUserDao;
 import com.example.warehouse.dto.RegisterRequest;
 import com.example.warehouse.exception.WarehouseException;
 import com.example.warehouse.model.Role;
+import com.example.warehouse.report.CsvExporter;
 import com.example.warehouse.security.AccessControl;
 import com.example.warehouse.security.PasswordHasher;
 import com.example.warehouse.security.SessionRegistry;
 import com.example.warehouse.service.CategoryService;
 import com.example.warehouse.service.DocumentService;
 import com.example.warehouse.service.ProductService;
+import com.example.warehouse.service.ReportService;
 import com.example.warehouse.service.UserService;
 import com.example.warehouse.service.impl.CategoryServiceImpl;
 import com.example.warehouse.service.impl.DocumentServiceImpl;
 import com.example.warehouse.service.impl.ProductServiceImpl;
+import com.example.warehouse.service.impl.ReportServiceImpl;
 import com.example.warehouse.service.impl.UserServiceImpl;
 import com.example.warehouse.web.AuthController;
 import com.example.warehouse.web.CategoryController;
 import com.example.warehouse.web.DocumentController;
 import com.example.warehouse.web.JsonCodec;
 import com.example.warehouse.web.ProductController;
+import com.example.warehouse.web.ReportController;
 import com.example.warehouse.web.Router;
 import com.example.warehouse.web.UserController;
 import com.example.warehouse.web.WebServer;
@@ -66,6 +71,9 @@ public class Main {
 					new JdbcStockDocumentDao(connectionFactory),
 					new JdbcTransactionManager(connectionFactory), accessControl);
 			seedDemoUsers(userService, config);
+			Clock clock = Clock.systemDefaultZone();
+			ReportService reportService = new ReportServiceImpl(
+					new JdbcReportDao(connectionFactory), accessControl, clock);
 
 			SessionRegistry sessions = new SessionRegistry(SESSION_TTL, Clock.systemUTC());
 			Router router = new Router(new JsonCodec(), sessions);
@@ -75,6 +83,7 @@ public class Main {
 			new ProductController(productService).register(router);
 			new DocumentController(documentService).register(router);
 
+			new ReportController(reportService, new CsvExporter(), clock).register(router);
 			WebServer server = new WebServer(config.serverPort(), config.serverThreads(), router);
 			server.start();
 			Runtime.getRuntime().addShutdownHook(new Thread(server::stop, "shutdown-hook"));

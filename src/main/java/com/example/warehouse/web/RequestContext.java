@@ -9,6 +9,8 @@ import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 
 /** Everything an endpoint needs to know about one request. Immutable after creation. */
 public final class RequestContext {
@@ -95,6 +97,19 @@ public final class RequestContext {
 			return new BigDecimal(raw);
 		} catch (NumberFormatException e) {
 			throw invalid(name, "a decimal number");
+		}
+	}
+
+	/** Parses an ISO date (YYYY-MM-DD); a missing parameter means null. */
+	public LocalDate queryDate(String name) {
+		String raw = value(name);
+		if (raw == null) {
+			return null;
+		}
+		try {
+			return LocalDate.parse(raw);
+		} catch (DateTimeParseException e) {
+			throw invalid(name, "a date in the format YYYY-MM-DD");
 		}
 	}
 

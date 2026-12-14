@@ -110,8 +110,15 @@ public final class Router implements HttpHandler {
 			exchange.sendResponseHeaders(response.status(), -1);
 			return;
 		}
-		byte[] bytes = json.toJson(response.body()).getBytes(StandardCharsets.UTF_8);
-		headers.set("Content-Type", "application/json; charset=utf-8");
+		String contentType = "application/json; charset=utf-8";
+		byte[] bytes;
+		if (response.body() instanceof ApiResponse.FileBody file) {
+			contentType = file.contentType();
+			bytes = file.content();
+		} else {
+			bytes = json.toJson(response.body()).getBytes(StandardCharsets.UTF_8);
+		}
+		headers.set("Content-Type", contentType);
 		exchange.sendResponseHeaders(response.status(), bytes.length);
 		try (OutputStream out = exchange.getResponseBody()) {
 			out.write(bytes);
