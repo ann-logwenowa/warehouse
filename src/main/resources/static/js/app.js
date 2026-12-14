@@ -2,11 +2,28 @@ import { createApi } from './api.js';
 import { clear, el } from './dom.js';
 import { toast } from './ui.js';
 import { createCatalogView } from './views/catalog.js';
+import { createCategoriesView } from './views/categories.js';
+import { createDocumentDetailView } from './views/documentDetail.js';
+import { createDocumentsView } from './views/documents.js';
 import { createLoginView } from './views/login.js';
+import { createUsersView } from './views/users.js';
 
-/** Pages of the application. Stage 16 adds categories and documents here. */
+/**
+ * Pages of the application. "roles" limits who sees a page in the menu; it is only
+ * convenience, because the server checks every request again.
+ * A hash like #/documents/12 opens the page "documents" with arg = "12".
+ */
 const PAGES = [
-    { path: '/catalog', title: 'Catalog', create: createCatalogView },
+    { path: 'catalog', title: 'Catalog', create: createCatalogView },
+    {
+        path: 'documents',
+        title: 'Documents',
+        create: (context) => (context.arg === undefined
+            ? createDocumentsView(context)
+            : createDocumentDetailView(context)),
+    },
+    { path: 'categories', title: 'Categories', create: createCategoriesView },
+    { path: 'users', title: 'Users', roles: ['ADMIN'], create: createUsersView },
 ];
 
 const root = document.getElementById('app');
@@ -14,8 +31,17 @@ const api = createApi(() => showLogin('Your session has expired. Please log in a
 // Who is logged in. Used only to build the screen: the server decides what is allowed.
 let currentUser = null;
 
-function findPage(hash) {
-    return PAGES.find((page) => '#' + page.path === hash);
+function isAllowed(page) {
+    return !page.roles || page.roles.includes(currentUser.role);
+}
+
+function parseHash(hash) {
+    const [path, arg] = hash.replace(/^#\/?/, '').split('/');
+    const page = PAGES.find((item) => item.path === path);
+    if (!page || !isAllowed(page)) {
+        return null;
+    }
+    return { page, arg: arg === undefined || arg === '' ? undefined : arg };
 }
 
 function showLogin(message) {
@@ -30,7 +56,8 @@ function showLogin(message) {
 function showApp(user) {
     currentUser = user;
     const nav = el('nav', { class: 'nav', 'aria-label': 'Main' },
-        PAGES.map((page) => el('a', { href: '#' + page.path, 'data-path': page.path }, page.title)));
+        PAGES.filter(isAllowed).map((page) =>
+            el('a', { href: '#/' + page.path, 'data-path': page.path }, page.title)));
     const header = el('header', { class: 'topbar' },
         el('span', { class: 'brand' }, 'Warehouse'),
         nav,
@@ -38,30 +65,29 @@ function showApp(user) {
         el('button', { type: 'button', class: 'btn', onclick: logout }, 'Log out'));
     clear(root);
     root.append(header, el('main', { id: 'view', class: 'main' }));
-
-    if (findPage(location.hash)) {
-        renderPage();
-    } else {
-        // Changing the hash fires "hashchange", which renders the page.
-        location.hash = '#' + PAGES[0].path;
-    }
+    renderPage();
 }
 
 function renderPage() {
-    const page = findPage(location.hash);
     const main = document.getElementById('view');
-    if (!page || !main || !currentUser) {
+    if (!currentUser || !main) {
+        return;
+    }
+    const target = parseHash(location.hash);
+    if (!target) {
+        // Unknown page or no permission: go to the first page ("hashchange" renders it).
+        location.hash = '#/' + PAGES[0].path;
         return;
     }
     for (const link of document.querySelectorAll('.nav a')) {
-        if (link.dataset.path === page.path) {
+        if (link.dataset.path === target.page.path) {
             link.setAttribute('aria-current', 'page');
         } else {
             link.removeAttribute('aria-current');
         }
     }
     clear(main);
-    main.append(page.create({ api, user: currentUser }));
+    main.append(target.page.create({ api, user: currentUser, arg: target.arg }));
 }
 
 async function logout() {
