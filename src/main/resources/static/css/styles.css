@@ -169,3 +169,23 @@ input[type="checkbox"] { width: 1.1rem; height: 1.1rem; padding: 0; }
 .toast { padding: 0.6rem 0.9rem; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); max-width: 24rem; }
 .toast-success { background: var(--success-bg); }
 .toast-error { background: var(--danger-bg); color: var(--danger); }
+
+/* Documents */
+.status {
+    display: inline-block;
+    padding: 0.1rem 0.6rem;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    font-size: 0.8rem;
+    font-weight: 600;
+    vertical-align: middle;
+}
+.status-draft { background: var(--warn-bg); color: var(--warn-text); }
+.status-posted { background: var(--success-bg); }
+.status-cancelled { background: var(--danger-bg); color: var(--danger); }
+
+.picker input { width: 100%; min-width: 16rem; }
+.qty-editor { display: inline-flex; gap: 0.4rem; align-items: center; }
+.table input[type="number"] { width: 5.5rem; }
+.table tfoot th { border-top: 2px solid var(--border); border-bottom: none; }
+.section-gap { margin-top: 1rem; }

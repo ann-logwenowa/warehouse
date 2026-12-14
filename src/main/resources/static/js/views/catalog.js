@@ -1,6 +1,7 @@
 import { el, formatMoney, labeled } from '../dom.js';
 import { confirmDialog, toast } from '../ui.js';
 import { openProductDialog } from './productDialog.js';
+import { createPager, totalPages } from '../pager.js';
 
 const COLUMNS = [
     { label: 'SKU', sort: 'SKU' },
@@ -51,12 +52,7 @@ export function createCatalogView({ api, user }) {
         el('thead', {}, headRow),
         tbody);
 
-    const summary = el('span', { class: 'muted' });
-    const pageInfo = el('span');
-    const previous = el('button', { type: 'button', class: 'btn', onclick: () => goTo(state.page - 1) }, 'Previous');
-    const next = el('button', { type: 'button', class: 'btn', onclick: () => goTo(state.page + 1) }, 'Next');
-    const pager = el('div', { class: 'pager' }, summary,
-        el('div', { class: 'pager-controls' }, previous, pageInfo, next));
+    const pager = createPager(goTo);
 
     const view = el('section', { class: 'catalog', 'aria-labelledby': 'catalog-title' },
         el('div', { class: 'view-head' },
@@ -65,7 +61,7 @@ export function createCatalogView({ api, user }) {
         filters,
         error,
         el('div', { class: 'table-wrap' }, table),
-        pager);
+        pager.element);
 
     // --- rendering --------------------------------------------------------
     function renderHead() {
@@ -110,20 +106,6 @@ export function createCatalogView({ api, user }) {
                     : null));
     }
 
-    function totalPages(page) {
-        return Math.max(1, Math.ceil(page.totalItems / page.pageSize));
-    }
-
-    function renderPager(page) {
-        const pages = totalPages(page);
-        const from = page.totalItems === 0 ? 0 : (page.page - 1) * page.pageSize + 1;
-        const to = from === 0 ? 0 : from + page.items.length - 1;
-        summary.textContent = `Showing ${from}–${to} of ${page.totalItems}`;
-        pageInfo.textContent = `Page ${page.page} of ${pages}`;
-        previous.disabled = page.page <= 1;
-        next.disabled = page.page >= pages;
-    }
-
     // --- loading ----------------------------------------------------------
     function buildQuery() {
         const params = new URLSearchParams({
@@ -163,14 +145,14 @@ export function createCatalogView({ api, user }) {
             }
             error.textContent = '';
             renderRows(page.items);
-            renderPager(page);
+            pager.update(page);
         } catch (requestError) {
             if (ticket !== requestCounter) {
                 return;
             }
             error.textContent = requestError.message;
             tbody.replaceChildren();
-            summary.textContent = '';
+            pager.clear();
         } finally {
             if (ticket === requestCounter) {
                 table.setAttribute('aria-busy', 'false');
