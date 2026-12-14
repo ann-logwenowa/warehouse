@@ -108,4 +108,22 @@ class SessionRegistryTest {
 		assertEquals(100, tokens.size());
 		assertEquals(43, tokens.iterator().next().length());
 	}
+
+	@Test
+	void cleanupRemovesOnlyExpiredSessions() {
+		String old = registry.create(USER);
+		clock.advance(Duration.ofHours(5));
+		String recent = registry.create(USER);
+		clock.advance(Duration.ofHours(4));
+
+		assertEquals(1, registry.removeExpired());
+		assertEquals(0, registry.removeExpired());
+		assertTrue(registry.find(recent).isPresent());
+		assertTrue(registry.find(old).isEmpty());
+	}
+
+	@Test
+	void cleanupOnEmptyRegistryRemovesNothing() {
+		assertEquals(0, registry.removeExpired());
+	}
 }

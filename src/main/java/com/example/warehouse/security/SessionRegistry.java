@@ -62,6 +62,19 @@ public final class SessionRegistry {
 		}
 	}
 
+	/** Deletes every expired session and returns how many were deleted. */
+	public int removeExpired() {
+		Instant now = clock.instant();
+		int removed = 0;
+		for (Map.Entry<String, Session> entry : sessions.entrySet()) {
+			if (!now.isBefore(entry.getValue().expiresAt())
+					&& sessions.remove(entry.getKey(), entry.getValue())) {
+				removed++;
+			}
+		}
+		return removed;
+	}
+
 	public Duration ttl() {
 		return ttl;
 	}
